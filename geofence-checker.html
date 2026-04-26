@@ -35,7 +35,7 @@
     border-radius: 6px;
     background: #fafafa;
   }
-  textarea { height: 180px; resize: vertical; line-height: 1.5; }
+  textarea { height: 140px; resize: vertical; line-height: 1.5; }
   .row { display: flex; gap: 8px; }
   .row > * { flex: 1; }
   button {
@@ -61,6 +61,7 @@
     font-weight: 600;
     text-align: center;
     border: 2px solid transparent;
+    line-height: 1.4;
   }
   #result.inside  { background: #dcfce7; color: #166534; border-color: #86efac; }
   #result.outside { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
@@ -76,61 +77,101 @@
     font-size: 11px;
     margin-left: 4px;
   }
+  .legend {
+    margin-top: 8px;
+    font-size: 12px;
+    color: #555;
+  }
+  .legend span {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
 </style>
 </head>
 <body>
 <div id="panel">
   <h1>多邊形範圍判斷工具</h1>
-
-  <h2>1. 多邊形頂點 <span class="badge">lat, lon</span></h2>
-  <label>每行一組座標，逗號分隔。第一個和最後一個不用相同（會自動閉合）</label>
-  <textarea id="polyInput" placeholder="24.75800, 120.92850&#10;24.75810, 120.92900&#10;24.75760, 120.92920&#10;24.75740, 120.92870"></textarea>
+ 
+  <h2>1. 範圍資料</h2>
   <div class="row">
-    <button class="secondary" onclick="loadSample()">載入海山段305</button>
-    <button onclick="drawPolygon()">繪製多邊形</button>
+    <button class="secondary" onclick="loadParcels()">載入 海山段 305 + 307</button>
   </div>
-
+  <div class="legend" id="legend"></div>
+ 
+  <h2>自訂多邊形 <span class="badge">lat, lon</span></h2>
+  <label>每行一組座標。會「取代」所有現有範圍</label>
+  <textarea id="polyInput" placeholder="24.75800, 120.92850&#10;24.75810, 120.92900&#10;24.75760, 120.92920"></textarea>
+  <button class="secondary" onclick="drawCustomPolygon()">繪製自訂多邊形</button>
+ 
   <h2>2. 查詢點</h2>
-  <label>輸入經緯度，或直接在地圖上點一下</label>
+  <label>輸入經緯度，或在地圖上點一下</label>
   <div class="row">
-    <input id="qLat" placeholder="lat (緯度)" />
-    <input id="qLon" placeholder="lon (經度)" />
+    <input id="qLat" placeholder="lat" />
+    <input id="qLon" placeholder="lon" />
   </div>
   <button onclick="checkPoint()">判斷是否在範圍內</button>
   <button class="secondary" onclick="useCurrentLocation()">📍 使用當前所在的座標</button>
-
+ 
   <div id="result" class="idle">尚未判斷</div>
-
+ 
   <h2>使用提示</h2>
   <div class="hint">
-    • 多邊形畫好後會自動把地圖縮放到合適範圍<br>
-    • 在地圖上「點一下」就會把該位置設為查詢點<br>
-    • 綠色 = 在範圍內，紅色 = 在範圍外<br>
+    • 一次可載入多個地塊，只要落在「任何一個」就算在範圍內<br>
+    • 在地圖上點任意位置 → 自動判斷<br>
+    • 手機上請用 HTTPS 才能取 GPS<br>
     • 圖磚由 OpenStreetMap 提供
   </div>
 </div>
-
+ 
 <div id="map"></div>
-
+ 
 <script>
-  // ---------- 地圖初始化 ----------
+  // ============================================================
+  // 預先載入的地塊資料
+  // ============================================================
+  const PARCELS = [
+    {
+      name: "海山段 305",
+      color: "#db2777",       // 粉紅
+      fillColor: "#fbcfe8",
+      vertices: [
+        [24.756809529040837,120.9294037520908],[24.756807093344474,120.92942252755391],[24.756712101149386,120.92949494719734],[24.756631723081437,120.92949762940638],[24.756590316177654,120.92951372266046],[24.75658300907556,120.92954590916868],[24.756639030180672,120.92960223555802],[24.756607366080885,120.92967733741048],[24.75652698794518,120.929757803681],[24.75639302427011,120.92978194356218],[24.756227396253994,120.92991337180398],[24.75612022506708,120.92996433377532],[24.755898575273584,120.93014672398846],[24.755852296695377,120.93015477061552],[24.75596190382636,120.93004748225484],[24.755976518103182,120.93000188470155],[24.75619329634091,120.92987582087775],[24.756203039174174,120.92982754111543],[24.756356488697303,120.92972025275476],[24.756315081701796,120.92968001961951],[24.75617137496327,120.92973366379985],[24.756164067836536,120.92968270182853],[24.75615432500021,120.92967733741048],[24.75600818236374,120.92964783311132],[24.755891268130803,120.92964246869327],[24.75595946811339,120.9295003116154],[24.755922932413092,120.92941716313585],[24.755971646677764,120.92907652259072],[24.7557987109517,120.92900678515628],[24.75572320372822,120.92893168330382],[24.75562821070446,120.92887803912348],[24.755598982067156,120.92881098389806],[24.755379767068202,120.92867687344723],[24.755328616846132,120.9287063777464],[24.755175166053583,120.92875465750872],[24.755148373038622,120.92881098389806],[24.7550533795754,120.92878416180788],[24.754973000434415,120.9288217127341],[24.754990050559574,120.9290121495743],[24.754909671377625,120.92898800969317],[24.754797627582683,120.92890217900464],[24.754636868917828,120.9288217127341],[24.754607640047325,120.92884585261528],[24.754519953394578,120.92877879738985],[24.75450777468791,120.92876270413574],[24.754463931334023,120.92852666974228],[24.754437138165713,120.92844083905374],[24.754366501603357,120.92833355069305],[24.75438355181174,120.92826649546762],[24.754627125961758,120.92807337641844],[24.754466367076315,120.92773810029131],[24.754239842839272,120.92779174447165],[24.754108312447617,120.92776224017248],[24.75394024563345,120.92821285128731],[24.753798971903667,120.92790171504134],[24.75395242439574,120.92745110392651],[24.754580846909995,120.92729285359451],[24.754690455162557,120.9273384511478],[24.754936464444043,120.92760935425852],[24.754929157244685,120.92777296900853],[24.75490236417668,120.92793658375857],[24.75490236417668,120.92811092734466],[24.7549632575047,120.92833086848405],[24.755089915531386,120.92841133475453],[24.755299388138354,120.92843547463572],[24.755465017391533,120.92854008078734],[24.75585960384045,120.92868492007426],[24.755996003802945,120.92866882682016],[24.756137275034813,120.92871978879148],[24.75617137496327,120.92875733971772],[24.75620547488237,120.92884317040625],[24.756263931864765,120.92891022563168],[24.756324824525507,120.9290550649186],[24.756449045460894,120.92914626002515],[24.75656108776668,120.92925891280385],[24.756631723081437,120.92931255698421],[24.756809529040837,120.9294037520908]
+      ]
+    },
+    {
+      name: "海山段 307",
+      color: "#0ea5e9",       // 藍
+      fillColor: "#bae6fd",
+      vertices: [
+        [24.75616893925456,120.92972829938378],[24.756151889291168,120.92974439263786],[24.75612266077705,120.92974707484689],[24.755779225221094,120.9297524392649],[24.755581932025613,120.92982217669929],[24.755345666922516,120.9298597276255],[24.75533105257149,120.92983022332633],[24.7552482378832,120.92981413007226],[24.755102094180984,120.92972293496574],[24.754987614827517,120.92960759997811],[24.75479032037509,120.92916503549068],[24.75480249905407,120.9289853274867],[24.75470750532641,120.92888340354412],[24.754634433178794,120.9289558231875],[24.75445905984919,120.92884048819988],[24.75451264617061,120.92877343297451],[24.75460764004723,120.92884853482691],[24.754636868917743,120.92882439494578],[24.75479762758262,120.92890486121622],[24.754909671377572,120.9289906919047],[24.754990050559538,120.92901483178585],[24.75497300043438,120.92882439494578],[24.755058251036793,120.9287868440196],[24.75514593730969,120.92881366610972],[24.755114272829395,120.92895850539651],[24.755231187793463,120.92902287841287],[24.75545771022329,120.92903628945798],[24.755589239186587,120.92906042933909],[24.755601417787254,120.92904970050303],[24.755630646423995,120.9288807213351],[24.755723203728294,120.92893436551539],[24.755798710951797,120.92900946736782],[24.755969210965105,120.92907652259319],[24.755920496699463,120.92941716313804],[24.75595703240048,120.9295003116175],[24.75588883241655,120.9296424686953],[24.756008182363868,120.92965051532235],[24.756154325000367,120.9296800196215],[24.75616893925456,120.92972829938378]
+      ]
+    }
+  ];
+ 
+  // ============================================================
+  // 地圖初始化
+  // ============================================================
   const map = L.map('map').setView([24.7548, 120.9287], 17);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '© OpenStreetMap'
   }).addTo(map);
-  // 載入後強制刷新地圖尺寸（避免 grid 佈局時尺寸計算錯誤造成空白）
   setTimeout(() => map.invalidateSize(), 100);
   window.addEventListener('resize', () => map.invalidateSize());
-
-  let polyLayer = null;
+ 
+  // 目前載入的多邊形（含名稱、顏色、頂點、Leaflet layer）
+  let activeParcels = [];   // [{name, vertices, color, fillColor, leafletLayer}]
   let pointLayer = null;
-  let polygon = []; // [[lat, lon], ...]
-
-  // ---------- Point-in-polygon (ray casting) ----------
+ 
+  // ============================================================
+  // Point-in-polygon
+  // ============================================================
   function pointInPolygon(point, vs) {
-    // point = [lat, lon] ; vs = [[lat, lon], ...]
-    const x = point[1], y = point[0]; // x=lon, y=lat
+    const x = point[1], y = point[0];
     let inside = false;
     for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
       const xi = vs[i][1], yi = vs[i][0];
@@ -141,55 +182,85 @@
     }
     return inside;
   }
-
-  // ---------- 解析 textarea ----------
-  function parsePolygon() {
+ 
+  // 檢查點落在哪些多邊形內，回傳名稱陣列
+  function whichParcels(lat, lon) {
+    return activeParcels.filter(p => pointInPolygon([lat, lon], p.vertices)).map(p => p.name);
+  }
+ 
+  // ============================================================
+  // 繪製多邊形
+  // ============================================================
+  function clearAllParcels() {
+    activeParcels.forEach(p => { if (p.leafletLayer) map.removeLayer(p.leafletLayer); });
+    activeParcels = [];
+  }
+ 
+  function addParcelToMap(parcel) {
+    const layer = L.polygon(parcel.vertices, {
+      color: parcel.color, weight: 2,
+      fillColor: parcel.fillColor, fillOpacity: 0.4
+    }).addTo(map).bindTooltip(parcel.name, { permanent: false, sticky: true });
+    parcel.leafletLayer = layer;
+    activeParcels.push(parcel);
+  }
+ 
+  function fitToAll() {
+    if (activeParcels.length === 0) return;
+    const grp = L.featureGroup(activeParcels.map(p => p.leafletLayer));
+    map.fitBounds(grp.getBounds(), { padding: [40, 40] });
+  }
+ 
+  function updateLegend() {
+    const el = document.getElementById('legend');
+    if (activeParcels.length === 0) { el.innerHTML = ''; return; }
+    el.innerHTML = activeParcels.map(p =>
+      `<div><span style="background:${p.fillColor};border:2px solid ${p.color}"></span>${p.name}</div>`
+    ).join('');
+  }
+ 
+  function loadParcels() {
+    clearAllParcels();
+    PARCELS.forEach(p => addParcelToMap({...p}));
+    fitToAll();
+    updateLegend();
+    setResult('idle', `已載入 ${activeParcels.length} 個地塊，請選定查詢點`);
+  }
+ 
+  function drawCustomPolygon() {
     const lines = document.getElementById('polyInput').value
       .split('\n').map(l => l.trim()).filter(Boolean);
     const pts = [];
     for (const line of lines) {
       const m = line.split(/[,\s]+/).map(Number);
-      if (m.length >= 2 && !isNaN(m[0]) && !isNaN(m[1])) {
-        pts.push([m[0], m[1]]);
-      }
+      if (m.length >= 2 && !isNaN(m[0]) && !isNaN(m[1])) pts.push([m[0], m[1]]);
     }
-    return pts;
+    if (pts.length < 3) { alert('至少需要 3 個頂點'); return; }
+    clearAllParcels();
+    addParcelToMap({
+      name: '自訂多邊形',
+      color: '#7c3aed', fillColor: '#ddd6fe',
+      vertices: pts
+    });
+    fitToAll();
+    updateLegend();
+    setResult('idle', '自訂多邊形已繪製');
   }
-
-  function drawPolygon() {
-    const pts = parsePolygon();
-    if (pts.length < 3) {
-      alert('至少需要 3 個頂點');
-      return;
-    }
-    polygon = pts;
-    if (polyLayer) map.removeLayer(polyLayer);
-    polyLayer = L.polygon(pts, {
-      color: '#db2777',
-      weight: 2,
-      fillColor: '#fbcfe8',
-      fillOpacity: 0.4
-    }).addTo(map);
-    map.fitBounds(polyLayer.getBounds(), { padding: [40, 40] });
-    setResult('idle', '多邊形已繪製，請輸入查詢點');
-  }
-
+ 
+  // ============================================================
+  // 查詢點
+  // ============================================================
   function checkPoint() {
-    if (polygon.length < 3) {
-      alert('請先繪製多邊形');
-      return;
-    }
+    if (activeParcels.length === 0) { alert('請先載入或繪製多邊形'); return; }
     const lat = parseFloat(document.getElementById('qLat').value);
     const lon = parseFloat(document.getElementById('qLon').value);
-    if (isNaN(lat) || isNaN(lon)) {
-      alert('請輸入有效的經緯度');
-      return;
-    }
-    const inside = pointInPolygon([lat, lon], polygon);
-    showPoint(lat, lon, inside);
+    if (isNaN(lat) || isNaN(lon)) { alert('請輸入有效的經緯度'); return; }
+    showAndJudge(lat, lon);
   }
-
-  function showPoint(lat, lon, inside) {
+ 
+  function showAndJudge(lat, lon, accuracy) {
+    const hits = whichParcels(lat, lon);
+    const inside = hits.length > 0;
     if (pointLayer) map.removeLayer(pointLayer);
     pointLayer = L.circleMarker([lat, lon], {
       radius: 9,
@@ -197,153 +268,53 @@
       fillColor: inside ? '#22c55e' : '#ef4444',
       fillOpacity: 0.9,
       weight: 2
-    }).addTo(map).bindPopup(
-      `(${lat.toFixed(6)}, ${lon.toFixed(6)})<br><b>${inside ? '✓ 在範圍內' : '✗ 不在範圍內'}</b>`
+    }).addTo(map);
+    pointLayer.bindPopup(
+      `(${lat.toFixed(6)}, ${lon.toFixed(6)})<br>` +
+      `<b>${inside ? '✓ 在 ' + hits.join('、') + ' 內' : '✗ 不在範圍內'}</b>` +
+      (accuracy ? `<br>GPS 精度 ±${Math.round(accuracy)}m` : '')
     ).openPopup();
-    setResult(inside ? 'inside' : 'outside',
-      inside ? `✓ 點 (${lat.toFixed(5)}, ${lon.toFixed(5)}) 在範圍內`
-             : `✗ 點 (${lat.toFixed(5)}, ${lon.toFixed(5)}) 不在範圍內`);
+    const head = inside ? `✓ 在範圍內（${hits.join('、')}）` : '✗ 不在任何範圍內';
+    const detail = `\n(${lat.toFixed(5)}, ${lon.toFixed(5)})` + (accuracy ? `  ±${Math.round(accuracy)}m` : '');
+    setResult(inside ? 'inside' : 'outside', head + detail);
   }
-
+ 
   function setResult(kind, text) {
     const el = document.getElementById('result');
     el.className = kind;
     el.textContent = text;
   }
-
-  // ---------- 取用戶當前 GPS 位置 ----------
+ 
   function useCurrentLocation() {
-    if (!('geolocation' in navigator)) {
-      alert('此瀏覽器不支援定位功能');
-      return;
-    }
+    if (!('geolocation' in navigator)) { alert('此瀏覽器不支援定位功能'); return; }
     setResult('idle', '⏳ 讀取 GPS 位置中…（手機請允許定位權限）');
     navigator.geolocation.getCurrentPosition(
       pos => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        const acc = pos.coords.accuracy; // 公尺
+        const lat = pos.coords.latitude, lon = pos.coords.longitude;
         document.getElementById('qLat').value = lat.toFixed(6);
         document.getElementById('qLon').value = lon.toFixed(6);
-        if (polygon.length >= 3) {
-          const inside = pointInPolygon([lat, lon], polygon);
-          showPoint(lat, lon, inside);
-          setResult(inside ? 'inside' : 'outside',
-            (inside ? '✓ 你在範圍內' : '✗ 你不在範圍內') + `（GPS 精度 ±${acc.toFixed(0)}m）`);
-        } else {
-          setResult('idle', `已取得位置 (${lat.toFixed(5)}, ${lon.toFixed(5)})，請先繪製多邊形`);
-        }
+        if (activeParcels.length > 0) showAndJudge(lat, lon, pos.coords.accuracy);
+        else setResult('idle', `已取得位置 (${lat.toFixed(5)}, ${lon.toFixed(5)})，請先載入範圍`);
       },
       err => {
         const msgs = {1:'拒絕授權定位', 2:'無法取得位置', 3:'定位逾時'};
-        alert('定位失敗：' + (msgs[err.code] || err.message) + '\n\n注意：geolocation 需要 HTTPS 才能在手機上運作（file:// 或 http:// 不行）');
+        alert('定位失敗：' + (msgs[err.code] || err.message) + '\n\nGPS 在手機需要 HTTPS（file:// 或 http:// 不行）');
         setResult('idle', '定位失敗');
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   }
-
-  // ---------- 地圖點擊 = 設定查詢點 ----------
+ 
+  // 地圖點擊 = 設定查詢點
   map.on('click', (e) => {
-    const lat = e.latlng.lat;
-    const lon = e.latlng.lng;
+    const lat = e.latlng.lat, lon = e.latlng.lng;
     document.getElementById('qLat').value = lat.toFixed(6);
     document.getElementById('qLon').value = lon.toFixed(6);
-    if (polygon.length >= 3) {
-      const inside = pointInPolygon([lat, lon], polygon);
-      showPoint(lat, lon, inside);
-    }
+    if (activeParcels.length > 0) showAndJudge(lat, lon);
   });
-
-  // ---------- 範例：新竹市 海山段 305 地號（從地政系統實際抽出，77 個頂點） ----------
-  const HAISHAN_305 = [
-    [24.756809529040837, 120.9294037520908],
-    [24.756807093344474, 120.92942252755391],
-    [24.756712101149386, 120.92949494719734],
-    [24.756631723081437, 120.92949762940638],
-    [24.756590316177654, 120.92951372266046],
-    [24.75658300907556, 120.92954590916868],
-    [24.756639030180672, 120.92960223555802],
-    [24.756607366080885, 120.92967733741048],
-    [24.75652698794518, 120.929757803681],
-    [24.75639302427011, 120.92978194356218],
-    [24.756227396253994, 120.92991337180398],
-    [24.75612022506708, 120.92996433377532],
-    [24.755898575273584, 120.93014672398846],
-    [24.755852296695377, 120.93015477061552],
-    [24.75596190382636, 120.93004748225484],
-    [24.755976518103182, 120.93000188470155],
-    [24.75619329634091, 120.92987582087775],
-    [24.756203039174174, 120.92982754111543],
-    [24.756356488697303, 120.92972025275476],
-    [24.756315081701796, 120.92968001961951],
-    [24.75617137496327, 120.92973366379985],
-    [24.756164067836536, 120.92968270182853],
-    [24.75615432500021, 120.92967733741048],
-    [24.75600818236374, 120.92964783311132],
-    [24.755891268130803, 120.92964246869327],
-    [24.75595946811339, 120.9295003116154],
-    [24.755922932413092, 120.92941716313585],
-    [24.755971646677764, 120.92907652259072],
-    [24.7557987109517, 120.92900678515628],
-    [24.75572320372822, 120.92893168330382],
-    [24.75562821070446, 120.92887803912348],
-    [24.755598982067156, 120.92881098389806],
-    [24.755379767068202, 120.92867687344723],
-    [24.755328616846132, 120.9287063777464],
-    [24.755175166053583, 120.92875465750872],
-    [24.755148373038622, 120.92881098389806],
-    [24.7550533795754, 120.92878416180788],
-    [24.754973000434415, 120.9288217127341],
-    [24.754990050559574, 120.9290121495743],
-    [24.754909671377625, 120.92898800969317],
-    [24.754797627582683, 120.92890217900464],
-    [24.754636868917828, 120.9288217127341],
-    [24.754607640047325, 120.92884585261528],
-    [24.754519953394578, 120.92877879738985],
-    [24.75450777468791, 120.92876270413574],
-    [24.754463931334023, 120.92852666974228],
-    [24.754437138165713, 120.92844083905374],
-    [24.754366501603357, 120.92833355069305],
-    [24.75438355181174, 120.92826649546762],
-    [24.754627125961758, 120.92807337641844],
-    [24.754466367076315, 120.92773810029131],
-    [24.754239842839272, 120.92779174447165],
-    [24.754108312447617, 120.92776224017248],
-    [24.75394024563345, 120.92821285128731],
-    [24.753798971903667, 120.92790171504134],
-    [24.75395242439574, 120.92745110392651],
-    [24.754580846909995, 120.92729285359451],
-    [24.754690455162557, 120.9273384511478],
-    [24.754936464444043, 120.92760935425852],
-    [24.754929157244685, 120.92777296900853],
-    [24.75490236417668, 120.92793658375857],
-    [24.75490236417668, 120.92811092734466],
-    [24.7549632575047, 120.92833086848405],
-    [24.755089915531386, 120.92841133475453],
-    [24.755299388138354, 120.92843547463572],
-    [24.755465017391533, 120.92854008078734],
-    [24.75585960384045, 120.92868492007426],
-    [24.755996003802945, 120.92866882682016],
-    [24.756137275034813, 120.92871978879148],
-    [24.75617137496327, 120.92875733971772],
-    [24.75620547488237, 120.92884317040625],
-    [24.756263931864765, 120.92891022563168],
-    [24.756324824525507, 120.9290550649186],
-    [24.756449045460894, 120.92914626002515],
-    [24.75656108776668, 120.92925891280385],
-    [24.756631723081437, 120.92931255698421],
-    [24.756809529040837, 120.9294037520908]
-  ];
-
-  function loadSample() {
-    document.getElementById('polyInput').value =
-      HAISHAN_305.map(p => `${p[0].toFixed(6)}, ${p[1].toFixed(6)}`).join('\n');
-    drawPolygon();
-    // 預填一個明顯在範圍內的點（地塊中心）
-    document.getElementById('qLat').value = "24.754886";
-    document.getElementById('qLon').value = "120.928728";
-  }
+ 
+  // 開啟頁面就自動載入
+  loadParcels();
 </script>
 </body>
 </html>
